@@ -20,7 +20,7 @@ Transports are responsible for delivering JSON-RPC requests and responses betwee
 ### Options
 
 - `timeout`: request timeout in milliseconds (default `30000`).
-- `targetOrigin`: `postMessage` target origin (default `*`).
+- `targetOrigin`: `postMessage` target origin (default `/`, HTML same-origin). When set to a concrete origin other than `*` or `/`, inbound messages must also match `event.origin`. Inbound replies and notifications always require `event.source === window`.
 - `target`: optional routing key that addresses one wallet extension when several are installed (default unset). Providers from [discovery](../discovery/) set it from the wallet's announcement.
 
 ## WalletConnectTransport

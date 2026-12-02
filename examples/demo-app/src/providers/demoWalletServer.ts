@@ -92,6 +92,9 @@ export function startDemoWalletServer(provider: MockProvider): () => void {
   };
 
   const onMessage = (event: MessageEvent): void => {
+    if (event.source !== window) {
+      return;
+    }
     if (!isSpliceMessageEvent(event)) {
       return;
     }

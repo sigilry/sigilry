@@ -1,5 +1,16 @@
 # @sigilry/dapp
 
+## 3.4.1
+
+### Patch Changes
+
+- 0cf14c3: Harden `WindowTransport` against cross-origin and foreign-frame message spoofing:
+
+  - **Same-window source requirement:** `WindowTransport` now requires `event.source === win` (and, when a caller supplies an explicit concrete `targetOrigin` other than `"*"` or `"/"`, `event.origin === options.targetOrigin`) on all inbound `SPLICE_WALLET_RESPONSE` replies and id-less `SPLICE_WALLET_REQUEST` push notifications. Replies or events from embedded iframes, popups, openers, or detached frames (`source: null`) are ignored before parsing or settling. External wallets that reply from an injected frame (`window.parent.postMessage`) rather than the dApp's own window, and unit tests that construct synthetic `MessageEvent` objects without `source: window`, will have those messages rejected.
+  - **Same-origin default `targetOrigin`:** `DEFAULT_TRANSPORT_OPTIONS.targetOrigin` changes from `"*"` to `"/"` (HTML same-origin) for outbound `submit()`, `notify()`, and `submitResponse()` calls unless explicitly overridden by `options.targetOrigin`.
+  - **`file://` page behavior:** Verified in Chrome (Chrome for Testing 159.0.8154.6 and Google Chrome 158.0.8127.36) with extension file-URL access enabled: `"/"` delivers cleanly on `file://` pages (where `window.location.origin === "file://"` and `MessageEvent.origin === "null"`) for both page-script `submit()` requests and isolated-world content-script `notify()` push events, with no `"*"` fallback needed.
+  - **Web Crypto-only request IDs:** `WindowTransport.submit()` now generates request IDs exclusively via Web Crypto (`crypto.randomUUID()`, falling back to 128-bit `crypto.getRandomValues` hex in non-secure contexts) and rejects if neither Web Crypto API is available (previously `submit()` always resolved with `{ error }`).
+
 ## 3.4.0
 
 ### Minor Changes

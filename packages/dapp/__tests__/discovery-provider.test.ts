@@ -34,7 +34,7 @@ class FakeWindow {
     if (!listeners) {
       return;
     }
-    const event = { data } as MessageEvent;
+    const event = { data, source: this, origin: "https://example.com" } as unknown as MessageEvent;
     for (const listener of listeners) {
       listener(event);
     }

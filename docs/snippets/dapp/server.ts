@@ -43,6 +43,7 @@ const server = createCantonServer({
 });
 
 window.addEventListener("message", async (event) => {
+  if (event.source !== window) return;
   if (!isSpliceMessageEvent(event)) return;
   if (event.data.type !== WalletEvent.SPLICE_WALLET_REQUEST) return;
 
@@ -56,6 +57,6 @@ window.addEventListener("message", async (event) => {
       type: WalletEvent.SPLICE_WALLET_RESPONSE,
       response: jsonRpcResponse(id, response),
     },
-    "*",
+    "/",
   );
 });

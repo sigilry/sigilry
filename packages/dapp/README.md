@@ -91,7 +91,7 @@ Push events are delivered through `provider.on()` rather than request/response: 
 ```typescript
 interface TransportOptions {
   timeout?: number; // Request timeout in ms (default: 30000)
-  targetOrigin?: string; // postMessage target origin (default: '*')
+  targetOrigin?: string; // postMessage target origin (default: '/')
   target?: string; // Routing key for a specific wallet extension (default: undefined)
 }
 ```

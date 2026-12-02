@@ -1,6 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "workspaces": {
+    "copybara": {
+      "entry": ["export-policy.mjs"]
+    },
     "packages/dapp": {
       "entry": ["src/index.ts", "src/browser-globals.ts", "src/discovery/index.ts"],
       "project": ["src/**/*.ts", "!src/generated/**"],

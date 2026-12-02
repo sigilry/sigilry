@@ -19,7 +19,13 @@ class FakeDiscoveryWindow extends EventTarget {
   }
 
   emitMessage(data: unknown): void {
-    this.dispatchEvent(new MessageEvent("message", { data }));
+    const event = new Event("message");
+    Object.defineProperties(event, {
+      data: { value: data },
+      source: { value: this },
+      origin: { value: "https://example.com" },
+    });
+    this.dispatchEvent(event);
   }
 }
 

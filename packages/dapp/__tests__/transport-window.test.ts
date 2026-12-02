@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { WalletEvent } from "../src/messages/events.js";
 import { RpcErrorCode } from "../src/rpc/errors.js";
+import { DEFAULT_TRANSPORT_OPTIONS } from "../src/transport/types.js";
 import { WindowTransport } from "../src/transport/window.js";
 
 type MessageListener = (event: MessageEvent) => void;
@@ -48,12 +49,12 @@ class FakeWindow {
     this.messages.push({ message, targetOrigin });
   }
 
-  emitMessage(data: unknown): void {
+  emitMessage(data: unknown, origin = "https://example.com"): void {
     const listeners = this.listeners.get("message");
     if (!listeners) {
       return;
     }
-    const event = { data } as MessageEvent;
+    const event = { data, source: this, origin } as unknown as MessageEvent;
     for (const listener of listeners) {
       listener(event);
     }
@@ -276,5 +277,388 @@ describe("WindowTransport", () => {
       targetOrigin: "https://example.com",
     });
     expect("id" in (win.messages[0].message as typeof notification1814).request).toBe(false);
+  });
+});
+
+class ScopedFakeWindow {
+  readonly messages: Array<{ message: unknown; targetOrigin?: string }> = [];
+  private readonly listeners = new Map<string, Set<MessageListener>>();
+
+  addEventListener(type: string, listener: MessageListener): void {
+    const set = this.listeners.get(type) ?? new Set<MessageListener>();
+    set.add(listener);
+    this.listeners.set(type, set);
+  }
+
+  removeEventListener(type: string, listener: MessageListener): void {
+    const set = this.listeners.get(type);
+    if (!set) {
+      return;
+    }
+    set.delete(listener);
+    if (set.size === 0) {
+      this.listeners.delete(type);
+    }
+  }
+
+  postMessage(message: unknown, targetOrigin?: string): void {
+    this.messages.push({ message, targetOrigin });
+  }
+
+  dispatchMessage(data: unknown, init: { source: unknown; origin: string }): void {
+    const listeners = this.listeners.get("message");
+    if (!listeners) {
+      return;
+    }
+    const event = {
+      data,
+      source: init.source,
+      origin: init.origin,
+    } as MessageEvent;
+    for (const listener of Array.from(listeners)) {
+      listener(event);
+    }
+  }
+}
+
+async function isStillPending(promise: Promise<unknown>, waitMs = 15): Promise<boolean> {
+  const result = await Promise.race([
+    promise.then(
+      () => "settled",
+      () => "settled",
+    ),
+    new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), waitMs)),
+  ]);
+  return result === "pending";
+}
+
+describe("WindowTransport frame and origin isolation", () => {
+  const PAGE_ORIGIN = "https://dapp.example";
+  const FOREIGN_ORIGIN = "https://ad.evil.example";
+
+  test("ignores RPC replies from foreign or detached frames while keeping the request pending, then settles on the genuine reply", async () => {
+    const win = new ScopedFakeWindow();
+    const foreignFrame = new ScopedFakeWindow();
+    const transport = new WindowTransport(win as unknown as Window, {
+      timeout: 200,
+      target: "runtime-a",
+    });
+
+    const pending = transport.submit({ method: "prepareExecuteAndWait" });
+    const request = win.messages[0].message as { request: { id: string } };
+    const requestId = request.request.id;
+
+    // Cross-origin iframe posts a forged rejection for the pending id.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_RESPONSE,
+        response: {
+          jsonrpc: "2.0",
+          id: requestId,
+          error: { code: 4001, message: "Spoofed rejection" },
+        },
+      },
+      { source: foreignFrame, origin: FOREIGN_ORIGIN },
+    );
+
+    // Detached/sandboxed frame (source: null) posts a forged rejection.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_RESPONSE,
+        response: {
+          jsonrpc: "2.0",
+          id: requestId,
+          error: { code: 4001, message: "Detached frame rejection" },
+        },
+      },
+      { source: null, origin: "null" },
+    );
+
+    expect(await isStillPending(pending)).toBe(true);
+
+    // Genuine content-script reply from the same window settles the request.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_RESPONSE,
+        response: {
+          jsonrpc: "2.0",
+          id: requestId,
+          result: { tx: { status: "executed" } },
+        },
+      },
+      { source: win, origin: PAGE_ORIGIN },
+    );
+
+    expect(await pending).toEqual({ result: { tx: { status: "executed" } } });
+  });
+
+  test("ignores notifications from foreign or detached frames and delivers genuine same-window notifications", () => {
+    const win = new ScopedFakeWindow();
+    const foreignFrame = new ScopedFakeWindow();
+    const transport = new WindowTransport(win as unknown as Window, {
+      target: "runtime-a",
+    });
+    const received: Array<{ method: string; params: unknown; target?: string }> = [];
+
+    transport.onNotification((method, params, meta) => {
+      received.push({ method, params, target: meta.target });
+    });
+
+    // Foreign frame omits target (previously bypassed target filter).
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_REQUEST,
+        request: { jsonrpc: "2.0", method: "accountsChanged", params: [] },
+      },
+      { source: foreignFrame, origin: FOREIGN_ORIGIN },
+    );
+
+    // Foreign frame matches target.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_REQUEST,
+        request: {
+          jsonrpc: "2.0",
+          method: "txChanged",
+          params: { status: "failed", commandId: "spoof" },
+        },
+        target: "runtime-a",
+      },
+      { source: foreignFrame, origin: FOREIGN_ORIGIN },
+    );
+
+    // Detached frame (source: null).
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_REQUEST,
+        request: { jsonrpc: "2.0", method: "statusChanged", params: {} },
+        target: "runtime-a",
+      },
+      { source: null, origin: "null" },
+    );
+
+    // Detached frame on connected channel.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_REQUEST,
+        request: { jsonrpc: "2.0", method: "connected", params: {} },
+        target: "runtime-a",
+      },
+      { source: foreignFrame, origin: FOREIGN_ORIGIN },
+    );
+
+    expect(received).toEqual([]);
+
+    // Genuine same-window notification delivers normally (including opaque 'null' origin such as file://).
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_REQUEST,
+        request: { jsonrpc: "2.0", method: "accountsChanged", params: [] },
+        target: "runtime-a",
+      },
+      { source: win, origin: "null" },
+    );
+
+    expect(received).toEqual([{ method: "accountsChanged", params: [], target: "runtime-a" }]);
+  });
+
+  test("enforces explicit non-wildcard targetOrigin on inbound replies and notifications", async () => {
+    const win = new ScopedFakeWindow();
+    const transport = new WindowTransport(win as unknown as Window, {
+      timeout: 100,
+      targetOrigin: "https://expected.example",
+    });
+    const received: string[] = [];
+    transport.onNotification((method) => {
+      received.push(method);
+    });
+
+    const pending = transport.submit({ method: "status" });
+    const requestId = (win.messages[0].message as { request: { id: string } }).request.id;
+
+    // Even when event.source is win, an explicit non-wildcard targetOrigin must match event.origin.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_RESPONSE,
+        response: { jsonrpc: "2.0", id: requestId, result: { ok: false } },
+      },
+      { source: win, origin: PAGE_ORIGIN },
+    );
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_REQUEST,
+        request: { jsonrpc: "2.0", method: "accountsChanged", params: [] },
+      },
+      { source: win, origin: PAGE_ORIGIN },
+    );
+
+    expect(received).toEqual([]);
+    expect(await isStillPending(pending)).toBe(true);
+
+    // Matching origin settles and delivers.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_RESPONSE,
+        response: { jsonrpc: "2.0", id: requestId, result: { ok: true } },
+      },
+      { source: win, origin: "https://expected.example" },
+    );
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_REQUEST,
+        request: { jsonrpc: "2.0", method: "accountsChanged", params: [] },
+      },
+      { source: win, origin: "https://expected.example" },
+    );
+
+    expect(await pending).toEqual({ result: { ok: true } });
+    expect(received).toEqual(["accountsChanged"]);
+  });
+
+  test("replaying a settled reply does nothing and does not affect later requests", async () => {
+    const win = new ScopedFakeWindow();
+    const foreignFrame = new ScopedFakeWindow();
+    const transport = new WindowTransport(win as unknown as Window, { timeout: 200 });
+
+    const first = transport.submit({ method: "status" });
+    const firstId = (win.messages[0].message as { request: { id: string } }).request.id;
+    const firstReply = {
+      type: WalletEvent.SPLICE_WALLET_RESPONSE,
+      response: { jsonrpc: "2.0", id: firstId, result: { seq: 1 } },
+    };
+
+    win.dispatchMessage(firstReply, { source: win, origin: PAGE_ORIGIN });
+    expect(await first).toEqual({ result: { seq: 1 } });
+
+    const second = transport.submit({ method: "status" });
+    const secondId = (win.messages[1].message as { request: { id: string } }).request.id;
+    expect(secondId).not.toBe(firstId);
+
+    // Replaying the first reply from either a foreign frame or the same window has no effect.
+    win.dispatchMessage(firstReply, { source: foreignFrame, origin: FOREIGN_ORIGIN });
+    win.dispatchMessage(firstReply, { source: win, origin: PAGE_ORIGIN });
+    expect(await isStillPending(second)).toBe(true);
+
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_RESPONSE,
+        response: { jsonrpc: "2.0", id: secondId, result: { seq: 2 } },
+      },
+      { source: win, origin: PAGE_ORIGIN },
+    );
+    expect(await second).toEqual({ result: { seq: 2 } });
+  });
+
+  test("defaults outbound targetOrigin to same-origin '/' when omitted", async () => {
+    expect(DEFAULT_TRANSPORT_OPTIONS.targetOrigin).toBe("/");
+
+    const win = new ScopedFakeWindow();
+    const transport = new WindowTransport(win as unknown as Window, { timeout: 50 });
+    const pending = transport.submit({ method: "status" });
+    expect(win.messages[0].targetOrigin).toBe("/");
+    transport.notify("accountsChanged", [], "runtime-a");
+    expect(win.messages[1].targetOrigin).toBe("/");
+    transport.submitResponse("1", { result: true });
+    expect(win.messages[2].targetOrigin).toBe("/");
+
+    const id = (win.messages[0].message as { request: { id: string } }).request.id;
+    win.dispatchMessage(
+      { type: WalletEvent.SPLICE_WALLET_RESPONSE, response: { jsonrpc: "2.0", id, result: 1 } },
+      { source: win, origin: PAGE_ORIGIN },
+    );
+    await pending;
+  });
+
+  test("normalizes concrete URL targetOrigin values (trailing slash / path) for inbound origin checks", async () => {
+    const win = new ScopedFakeWindow();
+    const transport = new WindowTransport(win as unknown as Window, {
+      timeout: 100,
+      targetOrigin: "https://expected.example/app?tab=1",
+    });
+    const received: string[] = [];
+    transport.onNotification((method) => {
+      received.push(method);
+    });
+
+    const pending = transport.submit({ method: "status" });
+    const requestId = (win.messages[0].message as { request: { id: string } }).request.id;
+
+    // Different origin is still rejected.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_RESPONSE,
+        response: { jsonrpc: "2.0", id: requestId, result: { ok: false } },
+      },
+      { source: win, origin: PAGE_ORIGIN },
+    );
+    expect(await isStillPending(pending)).toBe(true);
+
+    // Canonical browser event.origin matches the normalized targetOrigin.
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_RESPONSE,
+        response: { jsonrpc: "2.0", id: requestId, result: { ok: true } },
+      },
+      { source: win, origin: "https://expected.example" },
+    );
+    win.dispatchMessage(
+      {
+        type: WalletEvent.SPLICE_WALLET_REQUEST,
+        request: { jsonrpc: "2.0", method: "accountsChanged", params: [] },
+      },
+      { source: win, origin: "https://expected.example" },
+    );
+
+    expect(await pending).toEqual({ result: { ok: true } });
+    expect(received).toEqual(["accountsChanged"]);
+  });
+
+  test("falls back to crypto.getRandomValues when randomUUID is absent and rejects if Web Crypto is unavailable", async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    const win = new ScopedFakeWindow();
+    const transport = new WindowTransport(win as unknown as Window, { timeout: 100 });
+
+    try {
+      // Non-secure HTTP context: getRandomValues present, randomUUID absent.
+      Object.defineProperty(globalThis, "crypto", {
+        configurable: true,
+        value: {
+          getRandomValues<T extends ArrayBufferView>(array: T): T {
+            const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+            for (let i = 0; i < bytes.length; i++) {
+              bytes[i] = i + 1;
+            }
+            return array;
+          },
+        },
+      });
+
+      const pending = transport.submit({ method: "status" });
+      const requestId = (win.messages[0].message as { request: { id: string } }).request.id;
+      expect(requestId).toBe("0102030405060708090a0b0c0d0e0f10");
+
+      win.dispatchMessage(
+        {
+          type: WalletEvent.SPLICE_WALLET_RESPONSE,
+          response: { jsonrpc: "2.0", id: requestId, result: { ok: true } },
+        },
+        { source: win, origin: PAGE_ORIGIN },
+      );
+      expect(await pending).toEqual({ result: { ok: true } });
+
+      // Web Crypto completely absent: submit() rejects loudly instead of falling back to Math.random().
+      Object.defineProperty(globalThis, "crypto", {
+        configurable: true,
+        value: undefined,
+      });
+
+      await expect(transport.submit({ method: "status" })).rejects.toThrow(/Web Crypto/);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, "crypto", originalDescriptor);
+      } else {
+        delete (globalThis as { crypto?: unknown }).crypto;
+      }
+    }
   });
 });

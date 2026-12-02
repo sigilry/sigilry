@@ -18,10 +18,21 @@ import type { BidirectionalTransport, NotificationListener, TransportOptions } f
 import { DEFAULT_TRANSPORT_OPTIONS } from "./types.js";
 
 /**
- * Generate a unique request ID.
+ * Generate a unique cryptographically random request ID via Web Crypto.
  */
 function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+  const webCrypto = globalThis.crypto;
+  if (typeof webCrypto?.randomUUID === "function") {
+    return webCrypto.randomUUID();
+  }
+  if (typeof webCrypto?.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    webCrypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  throw new Error(
+    "WindowTransport requires Web Crypto (crypto.randomUUID or crypto.getRandomValues) to generate request IDs",
+  );
 }
 
 type NotificationFrame = {
@@ -71,6 +82,18 @@ function parseNotificationFrame(data: unknown): NotificationFrame | undefined {
   };
 }
 
+function normalizeExpectedOrigin(targetOrigin: string): string | undefined {
+  if (targetOrigin === "*" || targetOrigin === "/") {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(targetOrigin);
+    return parsed.origin === "null" ? targetOrigin : parsed.origin;
+  } catch {
+    return targetOrigin;
+  }
+}
+
 /**
  * Window-based transport using postMessage.
  *
@@ -78,13 +101,29 @@ function parseNotificationFrame(data: unknown): NotificationFrame | undefined {
  */
 export class WindowTransport implements BidirectionalTransport {
   private readonly options: typeof DEFAULT_TRANSPORT_OPTIONS;
+  private readonly expectedOrigin: string | undefined;
   private readonly win: Window;
   private readonly notificationListeners = new Map<symbol, NotificationListener>();
   private notificationMessageListener: ((event: MessageEvent) => void) | undefined;
 
   constructor(win: Window, options: TransportOptions = {}) {
     this.win = win;
-    this.options = { ...DEFAULT_TRANSPORT_OPTIONS, ...options };
+    this.options = {
+      timeout: options.timeout ?? DEFAULT_TRANSPORT_OPTIONS.timeout,
+      targetOrigin: options.targetOrigin ?? DEFAULT_TRANSPORT_OPTIONS.targetOrigin,
+      target: options.target ?? DEFAULT_TRANSPORT_OPTIONS.target,
+    };
+    this.expectedOrigin = normalizeExpectedOrigin(this.options.targetOrigin);
+  }
+
+  private isTrustedMessageEvent(event: MessageEvent): boolean {
+    if (event.source !== this.win) {
+      return false;
+    }
+    if (this.expectedOrigin !== undefined && event.origin !== this.expectedOrigin) {
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -110,6 +149,10 @@ export class WindowTransport implements BidirectionalTransport {
       }, this.options.timeout);
 
       const listener = (event: MessageEvent) => {
+        if (!this.isTrustedMessageEvent(event)) {
+          return;
+        }
+
         // Validate message structure
         if (!isSpliceMessageEvent(event)) {
           return;
@@ -232,6 +275,10 @@ export class WindowTransport implements BidirectionalTransport {
   }
 
   private handleNotificationEvent(event: MessageEvent): void {
+    if (!this.isTrustedMessageEvent(event)) {
+      return;
+    }
+
     const frame = parseNotificationFrame(event.data);
     if (!frame) {
       return;

@@ -290,8 +290,10 @@ The push envelope reuses the existing `SPLICE_WALLET_REQUEST` type with **`id` a
   connector store). Owned by `packages/react/SPEC.md`; this spec is its `mipd`/`viem` substrate.
 - Wallet business logic — _when_ to emit each event and _what_ payload to compute. Owned by the
   wallet (Send Connect: `apps/webext/SPEC.md`). sigilry only provides `notify`'s serializer.
-- Multi-wallet frame-authenticity hardening (forgery, per-session channel token, `MessagePort`
-  transfer). Deferred — page-trust model accepted for now (proposal Open Q5). Flagged as an open item.
+- Same-origin page-script forgery hardening (per-session channel token, `MessagePort` transfer).
+  Deferred — same-origin page-trust model accepted for now (proposal Open Q5). Cross-origin and
+  foreign-frame isolation is enforced by `REQ-DAPP-TRANSPORT-001`–`003` in [`./SPEC.md`](./SPEC.md).
+  Same-origin forgery remains flagged as an open item.
 - The CIP-103 spec amendment itself (a separate upstream track in `canton-foundation/cips`).
 - The retirement schedule for the legacy `SPLICE_WALLET_EVENT` frame — decided in the Send
   Connect SPEC (EVT-OI-1: clean break, deleted with the listener).
@@ -359,8 +361,10 @@ The push envelope reuses the existing `SPLICE_WALLET_REQUEST` type with **`id` a
 2. **`docs/cip103-sync-push-events-proposal.md`. RESOLVED 2026-06-13: marked superseded** (Option A
    `SPLICE_WALLET_EVENT` → Option B id-less notification, per the #1814 merge). The doc header now
    carries a superseded banner pointing to this spec, the webext SPEC, and #1814.
-3. **Frame authenticity** (proposal Open Q5b) — page script can forge id-less frames; target-filter
-   does not stop forgery. Out of scope here; revisit with the multi-wallet discovery CIP.
+3. **Same-origin frame authenticity** (proposal Open Q5b) — cross-origin and foreign-frame isolation
+   is enforced by `REQ-DAPP-TRANSPORT-001`–`003` (`event.source === win`, explicit `targetOrigin`,
+   same-origin outbound `"/"`, Web Crypto request IDs). Same-origin page script can still forge
+   id-less frames because it shares `window`; revisit with the multi-wallet discovery CIP.
 4. **`statusChanged` artifact _versioning_** (not payload shape — F-EVT-002). The payload is
    defined: CIP-103 specifies `StatusEvent` (`cip-0103.md:313-315`); the OpenRPC maps it to
    `StatusChangedEvent` (`api-specs/openrpc-dapp-api.json:191-199`); the generated schema exists

@@ -66,21 +66,23 @@ export interface BidirectionalTransport extends RpcTransport {
 export interface TransportOptions {
   /** Request timeout in milliseconds */
   timeout?: number;
-  /** Origin to accept messages from (for postMessage) */
+  /**
+   * Target origin for outbound `postMessage` calls and inbound origin enforcement.
+   * Defaults to `"/"` (HTML same-origin). When set to a concrete origin other than
+   * `"*"` or `"/"`, inbound `MessageEvent.origin` must also match this value.
+   */
   targetOrigin?: string;
   /** Optional routing key for browser-extension messaging */
   target?: string;
 }
 
 /** Default transport options */
-// TODO: Before production, implement origin validation to restrict targetOrigin
-// to trusted domains (e.g., https only). Current '*' allows any origin.
 export const DEFAULT_TRANSPORT_OPTIONS: Required<
   Pick<TransportOptions, "timeout" | "targetOrigin">
 > & {
   target: string | undefined;
 } = {
   timeout: 30000, // 30 seconds
-  targetOrigin: "*",
+  targetOrigin: "/",
   target: undefined,
 };

@@ -16,6 +16,12 @@
 - Provide typed RPC method contracts (`RpcMethods`) for callers and implementers.
 - Keep transports decoupled from chain/business logic.
 
+## WindowTransport Frame & Origin Isolation
+
+- **REQ-DAPP-TRANSPORT-001** (Security boundary): `WindowTransport` MUST verify `event.source === this.win` — and, when `options.targetOrigin` is a concrete origin other than `"*"` or `"/"`, verify `event.origin === this.options.targetOrigin` — before parsing or handling any `SPLICE_WALLET_RESPONSE` reply or id-less `SPLICE_WALLET_REQUEST` notification. Foreign-frame, detached-frame (`source: null`), and mismatched-origin messages MUST be ignored without settling pending requests, removing listeners, or firing notification callbacks.
+- **REQ-DAPP-TRANSPORT-002** (Security boundary): `WindowTransport.submit()` MUST generate request IDs exclusively through Web Crypto (`crypto.randomUUID()`, falling back to 128-bit `crypto.getRandomValues` hex in non-secure contexts; never `Date.now()` or `Math.random()`, failing loud if Web Crypto is unavailable). Once a request settles or times out, its listener is removed so replaying an old reply has no effect.
+- **REQ-DAPP-TRANSPORT-003** (Security boundary): `DEFAULT_TRANSPORT_OPTIONS.targetOrigin` MUST default to the HTML same-origin literal `"/"`, applied to outbound `submit`, `notify`, and `submitResponse` `postMessage` calls unless explicitly overridden by `options.targetOrigin`.
+
 ## Inputs and Sources of Truth
 
 - OpenRPC specs: `packages/dapp/api-specs/openrpc-dapp-api.json`, `packages/dapp/api-specs/openrpc-user-api.json`
