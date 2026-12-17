@@ -66,9 +66,8 @@ For non-React consumers, drive discovery through the store:
 
 `getProvider(opts?)` is `createProvider(detail, opts)` under the hood: it constructs a `SpliceProvider`
 whose transport is bound to the announced `target`, so calls and events route to that specific wallet.
-The optional `opts` is a `TransportOptions` — pass a longer `timeout` for approval-gated calls
-(`prepareExecuteAndWait`, `signMessage`) that a user may take longer than the default 30s to approve;
-omit it to keep the 30s default. The announced `target` is always authoritative and cannot be
+Use `wallet.getProvider({ timeout: 420_000 })` to override the wait for every request on that provider.
+The 3.x default is 30 seconds. In 4.x, omit `timeout` to allow 380 seconds for `prepareExecute` and `prepareExecuteAndWait` and 30 seconds for all other methods. See [transaction deadlines](../transports/#transaction-deadlines-in-4x). The announced `target` is always authoritative and cannot be
 overridden through `opts`. The `canton.injected` fallback (below) is the exception: its
 `getProvider()` returns the in-page `window.canton` object itself and ignores `opts`.
 

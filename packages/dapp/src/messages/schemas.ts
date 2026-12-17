@@ -5,6 +5,7 @@
  * the injected provider and content script.
  */
 import { z } from "zod";
+import { toRpcError } from "../rpc/errors.js";
 import { WalletEvent } from "./events.js";
 
 // =============================================================================
@@ -173,9 +174,11 @@ export function jsonRpcResponse(
   id: string | number | null,
   payload: ResponsePayload,
 ): JsonRpcResponse {
+  const error = toRpcError(payload.error);
   return {
     jsonrpc: "2.0",
     id,
     ...payload,
+    ...(error && { error }),
   };
 }

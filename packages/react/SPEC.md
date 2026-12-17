@@ -27,6 +27,8 @@
 - `REQ-CONTRACT-REACT-006`: Wire JSON parsing for ledger offsets must preserve int64 precision and avoid `JSON.parse` precision loss.
 - `REQ-CONTRACT-REACT-007`: User-provided offset normalization and wire-offset normalization must remain separate code paths with explicit semantics.
 
+- **REQ-REACT-TX-001** (4.x public API): `useSubmitCommand` and `useExerciseChoice` MUST disable mutation retries, and `parseError` MUST retain the full message and raw error with action `none` for `TRANSACTION_OUTCOME_UNKNOWN` and wallet errors with `data.canRetry === false` (transaction-errors.test.ts).
+
 ## Cross-cutting Invariants
 
 - **INV-REACT-HOOK-ERR-001**: React hooks in `@sigilry/react` MUST propagate async failures to callers via either (a) react-query mutation/query rejection state (`isError`, `error`), (b) explicit `error` state exposed on the returned object, or (c) a discriminated union state tag (e.g. `connectionStatus: "error"`). A hook MUST NOT silently catch an async failure, log a warning, and proceed with a fallback value that looks like success to the caller.

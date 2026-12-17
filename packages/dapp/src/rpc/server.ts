@@ -12,7 +12,7 @@ import {
   type RpcMethods,
 } from "../generated/schemas.js";
 import type { ResponsePayload } from "../messages/schemas.js";
-import { RpcErrorCode, rpcError } from "./errors.js";
+import { RpcErrorCode, rpcError, toRpcError } from "./errors.js";
 
 type RpcMethodName = keyof RpcMethods;
 
@@ -156,13 +156,21 @@ export function createCantonServer(handlers: CantonServerHandlers): CantonServer
         const result = await handler(parseResult.data);
         return { result };
       } catch (error) {
-        // If error is already an RPC error, pass it through
-        if (typeof error === "object" && error !== null && "code" in error && "message" in error) {
-          return { error: error as { code: number; message: string } };
+        const response = toRpcError(error);
+        if (response) return { error: response };
+
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "message" in error &&
+          typeof error.message === "string"
+        ) {
+          const data = "code" in error && "data" in error ? error.data : undefined;
+          return { error: rpcError(RpcErrorCode.INTERNAL_ERROR, error.message, data) };
         }
 
         // Wrap other errors
-        const message = error instanceof Error ? error.message : String(error);
+        const message = String(error);
         return {
           error: rpcError(RpcErrorCode.INTERNAL_ERROR, message),
         };

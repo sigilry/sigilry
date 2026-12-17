@@ -213,8 +213,8 @@ The push envelope reuses the existing `SPLICE_WALLET_REQUEST` type with **`id` a
   `canton:requestProvider` (typed `CustomEvent`s). Mirrors `mipd/src/window.ts`.
 - **REQ-DISC-009** — announced-wallet `DiscoveredWallet.getProvider(opts?: TransportOptions)` accepts
   `TransportOptions` so dApps can override `WindowTransport` request behavior such as timeout for
-  human-paced approval RPCs (issue #83). Omitting opts is unchanged and uses
-  `DEFAULT_TRANSPORT_OPTIONS` (`timeout: 30000`). The injected fallback accepts the optional
+  human-paced approval RPCs (issue #83). Omitting the timeout uses the method defaults in
+  [REQ-DAPP-TRANSPORT-004](./SPEC.md#transaction-replies-4x-public-api). The injected fallback accepts the optional
   argument for interface compatibility but ignores it because `window.canton` is not transport-backed.
 
 ## Requirements — Push-Event Channel (`REQ-EVT-*`)
@@ -351,7 +351,7 @@ The push envelope reuses the existing `SPLICE_WALLET_REQUEST` type with **`id` a
       `DiscoveredWallet` (`rdns: 'canton.injected'`); with both, the announced entry wins.
 - [x] `WindowEventMap` augmented; no `any` on the discovery event types.
 - [x] Announced-wallet `getProvider({ timeout })` forwards `TransportOptions` into the transport,
-      while `getProvider()` keeps the default 30s timeout and the injected fallback ignores opts.
+      while `getProvider()` uses the method defaults and the injected fallback ignores opts.
 
 ## Open items
 

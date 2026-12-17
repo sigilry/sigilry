@@ -90,11 +90,13 @@ Push events are delivered through `provider.on()` rather than request/response: 
 
 ```typescript
 interface TransportOptions {
-  timeout?: number; // Request timeout in ms (default: 30000)
+  timeout?: number; // Override all requests in ms (4.x defaults below)
   targetOrigin?: string; // postMessage target origin (default: '/')
   target?: string; // Routing key for a specific wallet extension (default: undefined)
 }
 ```
+
+In 4.x, `prepareExecute` and `prepareExecuteAndWait` default to 380 seconds and other methods to 30 seconds. If the transaction deadline expires, the wallet may still submit it. On `RpcErrorCode.TRANSACTION_OUTCOME_UNKNOWN` (`-32090`), do not resubmit. Check transaction history. See the [migration guide](https://sigilry.org/migrations/v3-to-v4/).
 
 ## Generated Schemas
 

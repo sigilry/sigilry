@@ -92,6 +92,8 @@ Sigilry exposes these as `RpcErrorCode` from `@sigilry/dapp`. See the
 [API reference](../../api-reference/dapp/src/type-aliases/rpcerrorcode/) for the full list and
 `packages/dapp/src/rpc/errors.ts` for the source.
 
+In 4.x, `TRANSACTION_OUTCOME_UNKNOWN` (`-32090`) is a provisional Sigilry code for a [WindowTransport deadline error](../../migrations/v3-to-v4/). Wallets can use the same number in the server error range, so the code alone cannot establish the source.
+
 ## Known deviations from CIP-103
 
 None at this revision.

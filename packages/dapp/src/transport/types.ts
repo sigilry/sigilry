@@ -64,7 +64,7 @@ export interface BidirectionalTransport extends RpcTransport {
  * Transport configuration options.
  */
 export interface TransportOptions {
-  /** Request timeout in milliseconds */
+  /** Override all WindowTransport deadlines in ms. In 4.x the two execution methods default to 380000, other requests to 30000. */
   timeout?: number;
   /**
    * Target origin for outbound `postMessage` calls and inbound origin enforcement.
@@ -76,7 +76,7 @@ export interface TransportOptions {
   target?: string;
 }
 
-/** Default transport options */
+/** General defaults. Passing timeout explicitly overrides transaction deadlines too. */
 export const DEFAULT_TRANSPORT_OPTIONS: Required<
   Pick<TransportOptions, "timeout" | "targetOrigin">
 > & {

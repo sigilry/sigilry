@@ -1,5 +1,13 @@
 # @sigilry/dapp
 
+## 4.0.0
+
+### Major Changes
+
+- 36b1201: Upgrade both packages together. WindowTransport now waits 380 seconds by default for prepareExecute and prepareExecuteAndWait. An explicit timeout still applies to every request. Local transaction expiry changes from -32005 to TRANSACTION_OUTCOME_UNKNOWN (-32090). An unreadable wallet error triggers the same guidance immediately. Do not resubmit. Check transaction history.
+
+  RPC errors now cross the server and response helpers as plain records with numeric codes, messages (including empty strings) and optional data. WalletConnect preserves RPC data. React transaction hooks disable automatic retries even when enabled globally. Parsed errors preserve the full message and recommend no action for unknown outcomes and wallet errors with canRetry set to false.
+
 ## 3.4.1
 
 ### Patch Changes

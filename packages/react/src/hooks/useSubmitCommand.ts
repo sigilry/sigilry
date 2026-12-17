@@ -89,6 +89,8 @@ export function useSubmitCommand(): UseSubmitCommandResult {
 
   const mutation: UseMutationResult<SubmitCommandResult, Error, SubmitCommandRequest> = useMutation(
     {
+      // An app-wide retry policy could submit a second transaction.
+      retry: false,
       mutationFn: async (params: SubmitCommandRequest): Promise<SubmitCommandResult> => {
         const result = await cantonRequest("prepareExecuteAndWait", params);
 

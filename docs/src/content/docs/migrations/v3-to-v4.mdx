@@ -1,0 +1,39 @@
+---
+title: "3.x → 4.0"
+description: Handle missing transaction replies and upgrade the dApp and React packages together.
+---
+
+If a wallet reply goes missing, the transaction may still complete. **Do not resubmit. Check transaction history** for the original command. Keep the action pending while the outcome is uncertain.
+
+This guide covers the upcoming 4.x contract. Check the versions in the application's lockfile. Upgrade `@sigilry/dapp` and `@sigilry/react` together if the application uses React. A 3.x React error handler can truncate the warning and suggest retrying a 4.x error.
+
+## Review timeout overrides
+
+| WindowTransport request                             | 3.x default | 4.x default |
+| --------------------------------------------------- | ----------- | ----------- |
+| `prepareExecute`, `prepareExecuteAndWait`           | 30 seconds  | 380 seconds |
+| Other methods, including `status` and `signMessage` | 30 seconds  | 30 seconds  |
+
+The longer deadline allows five minutes for approval, 40 seconds for submission and 40 seconds for the reply. A caller can still set `wallet.getProvider({ timeout: 420_000 })` or `new WindowTransport(window, { timeout: 420_000 })`. The override applies to **every** request on that instance. Remove an explicit `timeout: 30000` to use the method defaults, including when spreading `DEFAULT_TRANSPORT_OPTIONS`.
+
+## Handle missing replies separately
+
+Replace any retry logic keyed to `-32005` or the words “timed out”. In 3.x a local transaction timeout also used `-32005`, so that code alone cannot establish whether the wallet submitted the transaction.
+
+In 4.x, local transaction expiry or a matching wallet error that lost its RPC fields during serialization returns `RpcErrorCode.TRANSACTION_OUTCOME_UNKNOWN` (provisional code `-32090`). An unreadable error ends the wait immediately. Add it to exhaustive error maps. The provider and client reject with an error containing these fields in `data`.
+
+```json
+{ "outcome": "unknown", "canRetry": false, "source": "window-transport" }
+```
+
+The source label describes the error and cannot authenticate its sender. A wallet can still return its own error, including an explicit approval timeout, rejection (`4001`), or an unconfirmed transaction (`-32603` with `data.canRetry` set to `false`). Preserve the wallet's instructions. A non-retryable error must never trigger another submission.
+
+Expiry ends the local wait. It cannot cancel wallet processing. The transport discards late replies for the expired ID. Subscribe to `txChanged` before requesting execution to receive any later wallet events. Match the command ID and check transaction history even if no event arrives.
+
+## Wallet error serialization
+
+Throw an RPC error with a numeric `code`, string `message` and optional JSON `data`. The server maps a nonnumeric code to `-32603`. The server and `jsonRpcResponse` copy RPC fields into plain records so they survive message delivery. Read the fields directly. Extra properties and `instanceof Error` checks no longer carry across this boundary. An explicit empty message stays empty in `rpcError`. Omit the message to use the default.
+
+## React applications
+
+Add `"TRANSACTION_OUTCOME_UNKNOWN"` to exhaustive `KnownErrorCode` maps. `useSubmitCommand` and `useExerciseChoice` disable automatic retries even when the app enables mutation retries globally. For unknown outcomes, `parseError` returns the code `"TRANSACTION_OUTCOME_UNKNOWN"`. Both this error and wallet errors carrying `data.canRetry: false` retain the full message, expose the original error in `raw` and have `action.type` set to `"none"`. Keep the submit control disabled until reconciliation.

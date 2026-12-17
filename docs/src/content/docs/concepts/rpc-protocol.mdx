@@ -43,6 +43,8 @@ Event methods are defined in the OpenRPC spec but delivered as provider events:
 
 <Snippet path="concepts/rpc-errors.ts" />
 
+In 4.x, `WindowTransport` reports a missing transaction reply as `TRANSACTION_OUTCOME_UNKNOWN` (`-32090`). The server and transports preserve wallet error `code`, `message` and optional `data`. See [transaction error handling](../../migrations/v3-to-v4/#handle-missing-replies-separately).
+
 ## Validation
 
 `createCantonServer` validates params using Zod schemas generated from OpenRPC. Invalid params return `RpcErrorCode.INVALID_PARAMS` with a concise error message.

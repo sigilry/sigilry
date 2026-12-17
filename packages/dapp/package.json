@@ -1,6 +1,6 @@
 {
   "name": "@sigilry/dapp",
-  "version": "3.4.1",
+  "version": "4.0.0",
   "description": "Chain/transport-agnostic dApp infrastructure - RPC client/server and transports",
   "keywords": [
     "blockchain",

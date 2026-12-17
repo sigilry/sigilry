@@ -45,6 +45,9 @@ export const RpcErrorCode = {
   METHOD_NOT_SUPPORTED: -32004,
   /** Request exceeds defined limit */
   LIMIT_EXCEEDED: -32005,
+
+  /** Provisional Sigilry 4.x code for missing or unreadable execution replies. The transaction may still complete. */
+  TRANSACTION_OUTCOME_UNKNOWN: -32090,
 } as const;
 
 export type RpcErrorCode = (typeof RpcErrorCode)[keyof typeof RpcErrorCode];
@@ -56,6 +59,13 @@ export function createRpcError(
   data?: unknown,
 ): { code: number; message: string; data?: unknown } {
   return data !== undefined ? { code, message, data } : { code, message };
+}
+
+/** Copy RPC fields before structured clone or JSON serialization drops Error properties. */
+export function toRpcError(value: unknown) {
+  if (!isRpcError(value)) return undefined;
+  const { code, message, data } = value;
+  return data === undefined ? { code, message } : { code, message, data };
 }
 
 /** Standard error messages */
@@ -76,6 +86,8 @@ export const RpcErrorMessage = {
   [RpcErrorCode.TRANSACTION_REJECTED]: "Transaction rejected",
   [RpcErrorCode.METHOD_NOT_SUPPORTED]: "Method not supported",
   [RpcErrorCode.LIMIT_EXCEEDED]: "Limit exceeded",
+  [RpcErrorCode.TRANSACTION_OUTCOME_UNKNOWN]:
+    "Transaction outcome unknown. Do not resubmit. Check transaction history.",
 } as const;
 
 /** Create a standard error with default message */
@@ -84,7 +96,7 @@ export function rpcError(
   customMessage?: string,
   data?: unknown,
 ): { code: number; message: string; data?: unknown } {
-  const message = customMessage || RpcErrorMessage[code] || "Unknown error";
+  const message = customMessage ?? RpcErrorMessage[code] ?? "Unknown error";
   return createRpcError(code, message, data);
 }
 

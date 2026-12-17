@@ -1,7 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { jest, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { WalletEvent } from "../src/messages/events.js";
 import { RpcErrorCode } from "../src/rpc/errors.js";
+import {
+  createCantonClient,
+  createCantonServer,
+  createStubHandlers,
+  RpcClientError,
+} from "../src/rpc/index.js";
 import { DEFAULT_TRANSPORT_OPTIONS } from "../src/transport/types.js";
 import { WindowTransport } from "../src/transport/window.js";
 
@@ -661,4 +667,47 @@ describe("WindowTransport frame and origin isolation", () => {
       }
     }
   });
+});
+
+test("REQ-DAPP-TRANSPORT-006 RPC exceptions survive both server and postMessage cloning", async () => {
+  const error = new RpcClientError(-32603, "", { outcome: "unconfirmed", canRetry: false });
+  const server = createCantonServer({
+    ...createStubHandlers(),
+    prepareExecute: async () => {
+      throw error;
+    },
+  });
+  const params = {
+    commands: [{ CreateCommand: { templateId: "Pkg:Demo:Ping", createArguments: {} } }],
+  };
+  const payload = await server.handleRequest("prepareExecute", params);
+  const expected = { code: -32603, message: "", data: { outcome: "unconfirmed", canRetry: false } };
+  expect(structuredClone(payload)).toEqual({ error: expected });
+  const win = new FakeWindow();
+  const transport = new WindowTransport(win as unknown as Window);
+  const request = createCantonClient(transport).prepareExecute(params);
+  const {
+    request: { id },
+  } = win.messages[0].message as { request: { id: string } };
+  transport.submitResponse(id, { error });
+  win.emitMessage(structuredClone(win.messages[1].message));
+  await expect(request).rejects.toEqual(expected);
+  expect(win.listenerCount("message")).toBe(0);
+});
+
+test("REQ-DAPP-TRANSPORT-002 a failed send leaves no pending transaction", async () => {
+  jest.useFakeTimers();
+  try {
+    const win = new FakeWindow();
+    win.postMessage = () => {
+      throw new Error("send failed");
+    };
+    const timers = jest.getTimerCount();
+    const transport = new WindowTransport(win as unknown as Window);
+    await expect(transport.submit({ method: "prepareExecute" })).rejects.toThrow("send failed");
+    expect(win.listenerCount("message")).toBe(0);
+    expect(jest.getTimerCount()).toBe(timers);
+  } finally {
+    jest.useRealTimers();
+  }
 });

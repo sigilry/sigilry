@@ -22,6 +22,14 @@
 - **REQ-DAPP-TRANSPORT-002** (Security boundary): `WindowTransport.submit()` MUST generate request IDs exclusively through Web Crypto (`crypto.randomUUID()`, falling back to 128-bit `crypto.getRandomValues` hex in non-secure contexts; never `Date.now()` or `Math.random()`, failing loud if Web Crypto is unavailable). Once a request settles or times out, its listener is removed so replaying an old reply has no effect.
 - **REQ-DAPP-TRANSPORT-003** (Security boundary): `DEFAULT_TRANSPORT_OPTIONS.targetOrigin` MUST default to the HTML same-origin literal `"/"`, applied to outbound `submit`, `notify`, and `submitResponse` `postMessage` calls unless explicitly overridden by `options.targetOrigin`.
 
+## Transaction replies (4.x public API)
+
+A missed reply can leave a submitted transaction pending. Each request has its own deadline and reply listener. Wallet notifications use an independent subscription.
+
+- **REQ-DAPP-TRANSPORT-004**: WindowTransport MUST default to 380000 ms for `prepareExecute` and `prepareExecuteAndWait` and 30000 ms otherwise, with an explicit `timeout` overriding both (discovery-store.test.ts).
+- **REQ-DAPP-TRANSPORT-005**: On either execution deadline or immediately on a matching unreadable error, WindowTransport MUST return `TRANSACTION_OUTCOME_UNKNOWN` (provisional SDK code `-32090`) with `data: { outcome: "unknown", canRetry: false, source: "window-transport" }`, advise against resubmission, direct callers to transaction history and never retry (discovery-store.test.ts).
+- **REQ-DAPP-TRANSPORT-006**: The server, WindowTransport and WalletConnectTransport MUST preserve wallet RPC code, message and optional JSON data through delivery to the client (transport-window.test.ts, transport-walletconnect.test.ts and discovery-store.test.ts).
+
 ## Inputs and Sources of Truth
 
 - OpenRPC specs: `packages/dapp/api-specs/openrpc-dapp-api.json`, `packages/dapp/api-specs/openrpc-user-api.json`

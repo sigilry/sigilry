@@ -43,6 +43,10 @@ A wallet extension announces itself instead:
 
 Discovery subpath exports: `requestProviders`, `announceProvider`, `createDiscoveryStore`, `createProvider`, and the `DiscoveredWallet`, `SpliceProviderInfo`, `SpliceAnnounceDetail`, `DiscoveryStore`, and `TransportOptions` types. Pass a `TransportOptions` to `wallet.getProvider(opts?)` to tune the announced wallet's transport (e.g. a longer request `timeout`).
 
+### Missing transaction replies in 4.x
+
+If `provider.request` rejects with `RpcErrorCode.TRANSACTION_OUTCOME_UNKNOWN` (`-32090`), do not resubmit. Check transaction history. The wallet may still complete the original request. See [upgrading from 3.x](/migrations/v3-to-v4/) for deadline overrides and wallet errors.
+
 ## Push events
 
 A `SpliceProvider` delivers the CIP-103 push events through the EIP-1193-style `.on()` API — the §4.2.2 sync events (`accountsChanged`, `statusChanged`, `txChanged`) plus the `connected` login event. `WindowTransport` carries notifications inbound on the same channel as requests (a notification is an id-less frame; the JSON-RPC `id` is the direction discriminant), and `SpliceProviderBase` auto-wires them to the provider's emitter — so a provider from `createProvider` (or the injected `window.canton`) emits with no extra setup.

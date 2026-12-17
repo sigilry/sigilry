@@ -15,7 +15,7 @@
 import SignClient from "@walletconnect/sign-client";
 import type { SessionTypes } from "@walletconnect/types";
 import type { RequestPayload, ResponsePayload } from "../messages/schemas.js";
-import { RpcErrorCode, rpcError } from "../rpc/errors.js";
+import { RpcErrorCode, rpcError, toRpcError } from "../rpc/errors.js";
 import type { BidirectionalTransport, NotificationListener } from "./types.js";
 
 /** Canonical Canton WC namespace (must match the wallet responder). */
@@ -247,8 +247,9 @@ export class WalletConnectTransport implements BidirectionalTransport {
       }
       return { result };
     } catch (err: unknown) {
-      // Relay rejections arrive as plain JSON-RPC error objects ({code, message}),
-      // not Error instances — String(err) would mangle them to "[object Object]".
+      const error = toRpcError(err);
+      if (error) return { error };
+
       const errObj =
         typeof err === "object" && err !== null
           ? (err as { code?: unknown; message?: unknown })
@@ -347,9 +348,8 @@ export class WalletConnectTransport implements BidirectionalTransport {
       chainId: this.chainId,
       request: { method, params: (params as Record<string, unknown>) ?? {} },
     });
-    // Most relay requests (signMessage / prepareSignExecute) wait on user approval
-    // in the wallet and must NOT time out. Only callers that pass timeoutMs — the
-    // restore liveness probe — are bounded.
+    // Approval requests use the relay client's expiry. Only the restore probe
+    // adds a shorter local deadline.
     if (timeoutMs === undefined) return request;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

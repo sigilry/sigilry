@@ -13,9 +13,23 @@ import {
   type RequestPayload,
   type ResponsePayload,
 } from "../messages/schemas.js";
-import { RpcErrorCode, rpcError } from "../rpc/errors.js";
+import { RpcErrorCode, RpcErrorMessage, isRpcError, rpcError } from "../rpc/errors.js";
 import type { BidirectionalTransport, NotificationListener, TransportOptions } from "./types.js";
 import { DEFAULT_TRANSPORT_OPTIONS } from "./types.js";
+
+// Allow five minutes for approval, 40 seconds for submission and 40 for the reply.
+const TRANSACTION_TIMEOUT_MS = 380_000;
+
+function unknownOutcome(reason: string): ResponsePayload {
+  const code = RpcErrorCode.TRANSACTION_OUTCOME_UNKNOWN;
+  return {
+    error: rpcError(code, `${reason}. ${RpcErrorMessage[code]}`, {
+      outcome: "unknown",
+      canRetry: false,
+      source: "window-transport",
+    }),
+  };
+}
 
 /**
  * Generate a unique cryptographically random request ID via Web Crypto.
@@ -101,6 +115,7 @@ function normalizeExpectedOrigin(targetOrigin: string): string | undefined {
  */
 export class WindowTransport implements BidirectionalTransport {
   private readonly options: typeof DEFAULT_TRANSPORT_OPTIONS;
+  private readonly transactionTimeout: number;
   private readonly expectedOrigin: string | undefined;
   private readonly win: Window;
   private readonly notificationListeners = new Map<symbol, NotificationListener>();
@@ -108,6 +123,7 @@ export class WindowTransport implements BidirectionalTransport {
 
   constructor(win: Window, options: TransportOptions = {}) {
     this.win = win;
+    this.transactionTimeout = options.timeout ?? TRANSACTION_TIMEOUT_MS;
     this.options = {
       timeout: options.timeout ?? DEFAULT_TRANSPORT_OPTIONS.timeout,
       targetOrigin: options.targetOrigin ?? DEFAULT_TRANSPORT_OPTIONS.targetOrigin,
@@ -128,26 +144,29 @@ export class WindowTransport implements BidirectionalTransport {
 
   /**
    * Submit an RPC request via postMessage and wait for response.
+   * In 4.x a missing or unreadable execution reply leaves the outcome unknown. Do not resubmit.
+   * The data.source field describes the transport and cannot authenticate the sender.
    */
   async submit(payload: RequestPayload): Promise<ResponsePayload> {
     const id = generateId();
     const request = jsonRpcRequest(id, payload);
 
-    return new Promise((resolve, _reject) => {
-      // oxlint-disable-next-line no-console -- debug transport requests
-      console.debug("[splice] sending request", { method: payload.method, id });
-      const timeoutId = setTimeout(() => {
-        this.win.removeEventListener("message", listener);
-        // oxlint-disable-next-line no-console -- error visibility for debugging
-        console.error("[splice] request timed out", { method: payload.method, id });
-        resolve({
-          error: rpcError(
-            RpcErrorCode.LIMIT_EXCEEDED,
-            `Request '${payload.method}' timed out after ${this.options.timeout}ms`,
-          ),
-        });
-      }, this.options.timeout);
+    const { method } = request;
+    const transaction = method === "prepareExecute" || method === "prepareExecuteAndWait";
+    const timeout = transaction ? this.transactionTimeout : this.options.timeout;
 
+    return new Promise((resolve, reject) => {
+      // oxlint-disable-next-line no-console -- debug transport requests
+      console.debug("[splice] sending request", { method, id });
+
+      let settled = false;
+      const settle = () => {
+        if (settled) return false;
+        settled = true;
+        clearTimeout(timeoutId);
+        this.win.removeEventListener("message", listener);
+        return true;
+      };
       const listener = (event: MessageEvent) => {
         if (!this.isTrustedMessageEvent(event)) {
           return;
@@ -168,36 +187,49 @@ export class WindowTransport implements BidirectionalTransport {
           return;
         }
 
-        // Cleanup
-        clearTimeout(timeoutId);
-        this.win.removeEventListener("message", listener);
-
-        // Extract response payload
-        const response = event.data.response;
+        const { response } = event.data;
+        if (!settle()) return;
+        const hasError =
+          "error" in response &&
+          !(transaction && response.error === undefined && response.result !== undefined);
         // oxlint-disable-next-line no-console -- debug transport responses
-        console.debug("[splice] received response", {
-          method: payload.method,
-          id,
-          hasError: "error" in response,
-        });
-        if ("error" in response) {
+        console.debug("[splice] received response", { method, id, hasError });
+        if (hasError && transaction && !isRpcError(response.error)) {
+          // Older senders can lose Error fields to structured clone.
+          resolve(unknownOutcome(`Unreadable wallet error for '${method}'`));
+        } else if (hasError) {
           resolve({ error: response.error });
         } else {
           resolve({ result: response.result });
         }
       };
 
-      this.win.addEventListener("message", listener);
+      const timeoutId = setTimeout(() => {
+        if (!settle()) return;
+        // oxlint-disable-next-line no-console -- error visibility for debugging
+        console.error("[splice] request timed out", { method, id });
+        const message = `Request '${method}' timed out after ${timeout}ms`;
+        if (transaction) {
+          resolve(unknownOutcome(message));
+        } else {
+          resolve({ error: rpcError(RpcErrorCode.LIMIT_EXCEEDED, message) });
+        }
+      }, timeout);
 
-      // Send request
-      this.win.postMessage(
-        {
-          type: WalletEvent.SPLICE_WALLET_REQUEST,
-          request,
-          ...(this.options.target ? { target: this.options.target } : {}),
-        },
-        this.options.targetOrigin,
-      );
+      this.win.addEventListener("message", listener);
+      try {
+        this.win.postMessage(
+          {
+            type: WalletEvent.SPLICE_WALLET_REQUEST,
+            request,
+            ...(this.options.target ? { target: this.options.target } : {}),
+          },
+          this.options.targetOrigin,
+        );
+      } catch (error) {
+        if (!settle()) return;
+        reject(error);
+      }
     });
   }
 

@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 // ── SignClient mock ──────────────────────────────────────────────────
 let sessions: Array<{ topic: string; namespaces?: Record<string, { chains?: string[] }> }>;
 let statusResult: unknown;
+let relayError: unknown;
 const requests: Array<{ chainId: string; request: { method: string; params: unknown } }> = [];
 let handlers: Record<string, ((p: unknown) => void)[]>;
 
@@ -28,6 +29,7 @@ function makeClient() {
     request: async (args: { chainId: string; request: { method: string; params: unknown } }) => {
       requests.push(args);
       if (args.request.method === "canton_status") return statusResult;
+      if (relayError) throw relayError;
       return { echoed: args.request.method, params: args.request.params };
     },
     disconnect: async () => {},
@@ -49,6 +51,7 @@ const baseConfig = {
 };
 
 beforeEach(() => {
+  relayError = undefined;
   sessions = [];
   statusResult = {
     provider: { id: "wc", providerType: "remote" },
@@ -170,4 +173,15 @@ describe("WalletConnectTransport", () => {
         .isConnected,
     ).toBe(false);
   });
+});
+
+test("REQ-DAPP-TRANSPORT-006 preserves relay error code, empty message and data", async () => {
+  const transport = new WalletConnectTransport(baseConfig);
+  await transport.submit({ method: "connect" });
+  for (const data of [null, false, 0, "", { outcome: "unconfirmed", canRetry: false }]) {
+    relayError = { code: -32603, message: "", data };
+    expect(await transport.submit({ method: "prepareExecuteAndWait", params: {} })).toEqual({
+      error: { code: -32603, message: "", data },
+    });
+  }
 });

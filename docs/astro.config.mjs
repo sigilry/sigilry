@@ -131,6 +131,7 @@ Integration notes:
             { label: "Overview & release cadence", slug: "migrations" },
             { label: "1.x → 2.0", slug: "migrations/v1-to-v2" },
             { label: "2.x → 3.0", slug: "migrations/v2-to-v3" },
+            { label: "3.x → 4.0", slug: "migrations/v3-to-v4" },
           ],
         },
         typeDocSidebarGroup,

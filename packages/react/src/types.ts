@@ -6,6 +6,7 @@
  */
 
 import type { SpliceProvider } from "@sigilry/dapp/provider";
+import { RpcErrorCode } from "@sigilry/dapp/rpc";
 import type { StatusEvent, TxChangedEvent, Wallet } from "@sigilry/dapp/schemas";
 
 /**
@@ -30,6 +31,7 @@ export type KnownErrorCode =
   | "TOKEN_REFRESH_REQUIRED"
   | "USER_REJECTED"
   | "NOT_CONNECTED"
+  | "TRANSACTION_OUTCOME_UNKNOWN"
   | "TIMEOUT"
   | "INTERNAL_ERROR";
 
@@ -56,9 +58,26 @@ export interface ParsedError {
  * Parse RPC error into user-friendly format
  */
 export function parseError(error: unknown): ParsedError {
-  const err = error as { message?: string; code?: number | string; error?: string };
+  const err = error as { message?: string; code?: number | string; error?: string; data?: unknown };
   const message = err?.message ?? err?.error ?? String(error);
   const code = err?.code;
+
+  if (typeof code === "number" && code === RpcErrorCode.TRANSACTION_OUTCOME_UNKNOWN) {
+    return { message, code: "TRANSACTION_OUTCOME_UNKNOWN", action: { type: "none" }, raw: error };
+  }
+
+  const data = err?.data;
+  if (data && typeof data === "object" && "canRetry" in data && data.canRetry === false) {
+    let classification = typeof code === "string" ? code : "INTERNAL_ERROR";
+    if (code === RpcErrorCode.USER_REJECTED) classification = "USER_REJECTED";
+    if (code === RpcErrorCode.UNAUTHORIZED) classification = "NOT_CONNECTED";
+    return {
+      message,
+      code: classification,
+      action: { type: "none" },
+      raw: error,
+    };
+  }
 
   // Session expired
   if (message.includes("Session expired") || message.includes("session expired")) {

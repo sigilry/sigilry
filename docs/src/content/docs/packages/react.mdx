@@ -41,6 +41,10 @@ Most apps don't need these directly — `useAccounts`, `useSession`, and `useCon
 
 <Snippet path="react/ledger-end-button.tsx" />
 
+## Transaction errors in 4.x
+
+`useSubmitCommand` and `useExerciseChoice` disable automatic retries. When `error.code` is `"TRANSACTION_OUTCOME_UNKNOWN"`, show the full message and check transaction history before allowing further action. The original RPC error is available in `error.raw`. [Upgrade the dApp and React packages together](/migrations/v3-to-v4/).
+
 ## Session awareness
 
 <Snippet path="react/session-badge.tsx" />

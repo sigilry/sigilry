@@ -110,6 +110,8 @@ export function useExerciseChoice(): UseExerciseChoiceResult {
 
   const mutation: UseMutationResult<SubmitCommandResult, Error, ExerciseChoiceRequest> =
     useMutation({
+      // An app-wide retry policy could submit a second transaction.
+      retry: false,
       mutationFn: async (params: ExerciseChoiceRequest): Promise<SubmitCommandResult> => {
         // Build the exercise command structure
         const commands = [

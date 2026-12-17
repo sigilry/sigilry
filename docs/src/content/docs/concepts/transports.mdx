@@ -19,9 +19,13 @@ Transports are responsible for delivering JSON-RPC requests and responses betwee
 
 ### Options
 
-- `timeout`: request timeout in milliseconds (default `30000`).
+- `timeout`: request timeout in milliseconds (3.x default `30000`, also the 4.x default for non-transaction calls).
 - `targetOrigin`: `postMessage` target origin (default `/`, HTML same-origin). When set to a concrete origin other than `*` or `/`, inbound messages must also match `event.origin`. Inbound replies and notifications always require `event.source === window`.
 - `target`: optional routing key that addresses one wallet extension when several are installed (default unset). Providers from [discovery](../discovery/) set it from the wallet's announcement.
+
+### Transaction deadlines in 4.x
+
+The upcoming 4.x default is `380000` ms for `prepareExecute` and `prepareExecuteAndWait`. An explicit `timeout` overrides every method on the transport. Local transaction expiry leaves the outcome unknown. Do not resubmit. Check transaction history and follow the [migration guide](../../migrations/v3-to-v4/). Injected providers, WalletConnect relay requests and custom transports use their own timing policies.
 
 ## WalletConnectTransport
 

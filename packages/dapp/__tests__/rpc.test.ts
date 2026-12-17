@@ -190,6 +190,14 @@ describe("RPC Errors", () => {
     });
   });
 
+  test("rpcError preserves an explicit empty wallet message", () => {
+    expect(rpcError(RpcErrorCode.INTERNAL_ERROR, "", false)).toEqual({
+      code: -32603,
+      message: "",
+      data: false,
+    });
+  });
+
   test("rpcError uses default message if not provided", () => {
     const error = rpcError(RpcErrorCode.INTERNAL_ERROR);
     expect(error.code).toBe(-32603);
@@ -206,5 +214,17 @@ describe("RPC Errors", () => {
       message: "Bad params",
       data: { expected: "string", got: "number" },
     });
+  });
+});
+
+test("server preserves message and retry advice for a nonnumeric wallet code", async () => {
+  const server = createCantonServer({
+    ...createStubHandlers(),
+    status: async () => {
+      throw { code: "E_FOO", message: "boom", data: { canRetry: false } };
+    },
+  });
+  expect(await server.handleRequest("status", undefined)).toEqual({
+    error: { code: -32603, message: "boom", data: { canRetry: false } },
   });
 });

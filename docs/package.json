@@ -30,7 +30,7 @@
     "@cloudflare/workers-types": "^4.20260303.0",
     "@sigilry/canton-json-api": "^1.0.3",
     "@sigilry/cli": "workspace:*",
-    "@sigilry/dapp": "^3.4.0",
+    "@sigilry/dapp": "^4.0.0",
     "@sigilry/react": "workspace:*",
     "@sigilry/splice-dars": "workspace:*",
     "@tanstack/react-query": "^5.79.0",

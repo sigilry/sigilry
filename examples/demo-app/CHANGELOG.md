@@ -1,5 +1,13 @@
 # @sigilry/demo-app
 
+## 0.0.12
+
+### Patch Changes
+
+- Updated dependencies [36b1201]
+  - @sigilry/dapp@4.0.0
+  - @sigilry/react@4.0.0
+
 ## 0.0.11
 
 ### Patch Changes
